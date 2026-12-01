@@ -1,0 +1,112 @@
+# One command:  cp .env.example .env && docker compose up --build
+# Services: PostgreSQL 16, Redis 7, Foundry Anvil, Django (REST + GraphQL + WebSockets), gRPC server,
+# sandbox simulator (one-shot), Streamlit command center, n8n. Optional: Ollama (`--profile ollama`).
+x-app: &app
+  build: .
+  env_file: .env
+  environment:
+    POSTGRES_HOST: db
+    REDIS_URL: redis://redis:6379/0
+    WEB3_RPC_URL: http://anvil:8545
+    DJANGO_URL: http://django:8000
+    GRPC_TARGET: grpc:50051
+    N8N_WEBHOOK_URL: http://n8n:5678/webhook/tuniskill-event
+    MEDIA_ROOT: /app/media
+  volumes:
+    - media:/app/media
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-tunisovereign_db}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  anvil:
+    image: ghcr.io/foundry-rs/foundry:latest
+    entrypoint: ["anvil", "--host", "0.0.0.0", "--port", "8545", "--chain-id", "31337"]
+    ports:
+      - "8545:8545"
+
+  django:
+    <<: *app
+    command: sh docker/entrypoint.sh
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      anvil:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/admin/login/')"]
+      interval: 5s
+      retries: 30
+
+  grpc:
+    <<: *app
+    command: python grpc_service/server.py
+    ports:
+      - "50051:50051"
+    depends_on:
+      django:
+        condition: service_healthy
+
+  simulator:
+    <<: *app
+    command: python simulator/tunisian_simulator.py --target grpc:50051 --inject PRJ-SFX-001:PLAGIARISM:9 --inject PRJ-SOU-001:SUSPICIOUS_JUMP:7
+    restart: "no"
+    depends_on:
+      - grpc
+
+  dashboard:
+    <<: *app
+    command: streamlit run dashboard/streamlit_command_center.py --server.port 8501 --server.address 0.0.0.0
+    ports:
+      - "8501:8501"
+    depends_on:
+      django:
+        condition: service_healthy
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    environment:
+      GENERIC_TIMEZONE: Africa/Tunis
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      DJANGO_URL: http://django:8000
+      N8N_SERVICE_TOKEN: ${N8N_SERVICE_TOKEN}
+      TELEGRAM_ALERT_CHAT_ID: ${TELEGRAM_ALERT_CHAT_ID:-}
+      MENTOR_ALERT_EMAIL: ${MENTOR_ALERT_EMAIL:-}
+      ALERT_FROM_EMAIL: ${ALERT_FROM_EMAIL:-}
+    ports:
+      - "5678:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/workflows:ro
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    ports:
+      - "11434:11434"
+
+volumes:
+  pgdata:
+  media:
+  n8n_data:
