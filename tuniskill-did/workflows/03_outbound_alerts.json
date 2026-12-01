@@ -1,0 +1,295 @@
+{
+  "name": "TuniSkill-DID 03 - Outbound alerts & audit slips (Django webhook -> n8n)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tuniskill-event",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "c9482034-ca51-5a0e-9a6b-f041c8562d87",
+      "name": "Django Event Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "CRITICAL_ANOMALY",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "CRITICAL_ANOMALY"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "CREDENTIAL_MINTED",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "CREDENTIAL_MINTED"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "RESUBMISSION_REQUESTED",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "RESUBMISSION_REQUESTED"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "MENTOR_APPROVAL_NEEDED",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "MENTOR_APPROVAL_NEEDED"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ff2316d6-448d-51d7-ade8-429a30f50899",
+      "name": "Route by Event",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.ALERT_FROM_EMAIL }}",
+        "toEmail": "={{ $env.MENTOR_ALERT_EMAIL }}",
+        "subject": "={{ '[TuniSkill-DID] ' + $json.body.severity + ' ' + $json.body.anomaly_type + ' - ' + $json.body.project_code }}",
+        "emailFormat": "text",
+        "text": "={{ 'Projet ' + $json.body.project_code + ' (' + $json.body.student + ', ' + $json.body.university + ')\\nAnomalie: ' + $json.body.anomaly_type + '\\nUn audit agent a été lancé.' }}",
+        "options": {}
+      },
+      "id": "d6ac0489-12f4-513f-80b1-6d5c9f6eab79",
+      "name": "Email Mentor: Critical Anomaly",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        160
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.ALERT_FROM_EMAIL }}",
+        "toEmail": "={{ $env.MENTOR_ALERT_EMAIL }}",
+        "subject": "={{ '[TuniSkill-DID] Certificat émis - ' + $json.body.project_code }}",
+        "emailFormat": "text",
+        "text": "={{ 'Etudiant: ' + $json.body.student + '\\nCompétence: ' + $json.body.skill + '\\nCommitment: ' + $json.body.commitment + '\\nTx hash: ' + $json.body.tx_hash }}",
+        "options": {}
+      },
+      "id": "15692b01-f868-5f39-b021-86f4a09baf90",
+      "name": "Email Auditor: Credential Audit Slip",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        320
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_ALERT_CHAT_ID }}",
+        "text": "={{ '🎓 Mabrouk ' + $json.body.student + ' ! Certificat ' + $json.body.skill + ' ancré on-chain (tx ' + $json.body.tx_hash.slice(0, 18) + '...)' }}",
+        "additionalFields": {}
+      },
+      "id": "57cac718-1d26-5033-bafb-602f9e7651d1",
+      "name": "Telegram: Credential Minted",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        320
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_ALERT_CHAT_ID }}",
+        "text": "={{ '🔁 ' + $json.body.student + ', 3awed b3ath projet ' + $json.body.project_code + ':\\n- ' + $json.body.feedback.join('\\n- ') }}",
+        "additionalFields": {}
+      },
+      "id": "b8c95913-dd3e-506f-aa81-ca7f589cf94f",
+      "name": "Telegram: Resubmission Requested",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        480
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.ALERT_FROM_EMAIL }}",
+        "toEmail": "={{ $env.MENTOR_ALERT_EMAIL }}",
+        "subject": "={{ '[TuniSkill-DID] Validation requise - ' + $json.body.project_code }}",
+        "emailFormat": "text",
+        "text": "={{ 'Questions d\\'oral proposées:\\n- ' + $json.body.questions.join('\\n- ') + '\\nThread: ' + $json.body.thread_id }}",
+        "options": {}
+      },
+      "id": "27d3fadd-2a9e-5ac9-8d14-ea3dd33493f0",
+      "name": "Email Mentor: Approval Needed",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        640
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "",
+          "name": "SMTP account"
+        }
+      }
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "connections": {
+    "Django Event Webhook": {
+      "main": [
+        [
+          {
+            "node": "Route by Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Event": {
+      "main": [
+        [
+          {
+            "node": "Email Mentor: Critical Anomaly",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email Auditor: Credential Audit Slip",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram: Resubmission Requested",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email Mentor: Approval Needed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Auditor: Credential Audit Slip": {
+      "main": [
+        [
+          {
+            "node": "Telegram: Credential Minted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,118 @@
+{
+  "name": "TuniSkill-DID 01 - Inbound daily job-market sync (n8n -> Django REST)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * *"
+            }
+          ]
+        }
+      },
+      "id": "c482113c-f294-58bd-a778-ab7ec795d266",
+      "name": "Daily 06:00 Cron",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://remotive.com/api/remote-jobs?category=software-dev&limit=200",
+        "options": {}
+      },
+      "id": "0a12bb88-de6c-5bb3-924f-5646a5b63710",
+      "name": "Fetch Remote Software Jobs (Remotive open API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Share of remote software jobs mentioning each skill (keywords searched in title + tags + description)\nconst KEYWORDS = {\n  \"Docker\": [\"docker\", \"kubernetes\"], \"Automated Testing\": [\"pytest\", \"unit test\", \"tdd\", \"testing\"],\n  \"REST APIs\": [\"rest api\", \"restful\", \"fastapi\", \"django rest\"], \"SQL\": [\"sql\", \"postgres\", \"mysql\"],\n  \"Django\": [\"django\"], \"Caching\": [\"redis\", \"memcached\"], \"Machine Learning\": [\"machine learning\", \"scikit\", \"ml engineer\"],\n  \"GraphQL\": [\"graphql\"], \"AI Agents\": [\"langchain\", \"langgraph\", \"llm\", \"agentic\"], \"WebSockets\": [\"websocket\"],\n};\nconst jobs = $input.first().json.jobs || [];\nconst total = Math.max(jobs.length, 1);\nconst items = Object.entries(KEYWORDS).map(([skill, words]) => {\n  const hits = jobs.filter(j => {\n    const text = `${j.title} ${(j.tags || []).join(' ')} ${j.description}`.toLowerCase();\n    return words.some(w => text.includes(w));\n  }).length;\n  return { skill, region: \"EU\", demand_score: Math.round((hits / total) * 1000) / 1000, source: `remotive (${jobs.length} jobs)` };\n});\nreturn [{ json: { items } }];"
+      },
+      "id": "16b28b43-5935-5830-af9b-4628037b4058",
+      "name": "Compute Skill Demand Shares",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DJANGO_URL }}/api/v1/external-jobmarket/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Service-Token",
+              "value": "={{ $env.N8N_SERVICE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.items) }}",
+        "options": {}
+      },
+      "id": "b6edb302-d501-5927-b4f6-54549b294fa9",
+      "name": "POST /api/v1/external-jobmarket/",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        920,
+        300
+      ]
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "connections": {
+    "Daily 06:00 Cron": {
+      "main": [
+        [
+          {
+            "node": "Fetch Remote Software Jobs (Remotive open API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Remote Software Jobs (Remotive open API)": {
+      "main": [
+        [
+          {
+            "node": "Compute Skill Demand Shares",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Skill Demand Shares": {
+      "main": [
+        [
+          {
+            "node": "POST /api/v1/external-jobmarket/",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

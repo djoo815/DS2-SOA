@@ -1,0 +1,126 @@
+{
+  "name": "TuniSkill-DID 02 - Inbound Telegram Darja messages (n8n -> Django agent)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "a07ce97a-e4a7-5730-ae6f-048b7a2f10d3",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        200,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Expected message: \"PRJ-TUN-001 n7eb na3ref chnowa ynaqesni\"  (Telegram username = platform username)\nconst msg = $input.first().json.message;\nconst match = (msg.text || '').match(/\\b[A-Z]{3}-[A-Z]{3}-\\d{3}\\b/i);\nreturn [{ json: { project_code: match ? match[0].toUpperCase() : '', text: msg.text || '',\n                  student_username: msg.from.username || '', chat_id: msg.chat.id } }];"
+      },
+      "id": "19ec6c9f-f3c0-5efd-97bf-5ba25631d1b3",
+      "name": "Parse Project Code & Student",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DJANGO_URL }}/api/v1/darja-intent/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Service-Token",
+              "value": "={{ $env.N8N_SERVICE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({project_code: $json.project_code, text: $json.text, student_username: $json.student_username}) }}",
+        "options": {}
+      },
+      "id": "d9773105-2439-51f3-ad23-ee7387f600bc",
+      "name": "POST /api/v1/darja-intent/",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Parse Project Code & Student').item.json.chat_id }}",
+        "text": "={{ 'TuniSkill-DID: ' + $json.status + '\\n' + $json.final_recommendation }}",
+        "additionalFields": {}
+      },
+      "id": "39ffaac4-8815-5166-8f3e-642695af965a",
+      "name": "Reply to Student",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        920,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse Project Code & Student",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Project Code & Student": {
+      "main": [
+        [
+          {
+            "node": "POST /api/v1/darja-intent/",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /api/v1/darja-intent/": {
+      "main": [
+        [
+          {
+            "node": "Reply to Student",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
